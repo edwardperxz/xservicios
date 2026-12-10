@@ -74,7 +74,7 @@ class Initial extends BaseMigration
             ])
             ->addIndex(
                 $this->index('reserva_id')
-                    ->setName('reserva_id')
+                    ->setName('asignaciones_reserva_id')
             )
             ->addIndex(
                 $this->index('vehiculo_id')
@@ -164,7 +164,7 @@ class Initial extends BaseMigration
             )
             ->addIndex(
                 $this->index('usuario_id')
-                    ->setName('usuario_id')
+                    ->setName('choferes_usuario_id')
             )
             ->create();
 
@@ -492,15 +492,15 @@ class Initial extends BaseMigration
             ])
             ->addIndex(
                 $this->index('usuario_id')
-                    ->setName('usuario_id')
+                    ->setName('notificaciones_usuario_id')
             )
             ->addIndex(
                 $this->index('cliente_id')
-                    ->setName('cliente_id')
+                    ->setName('notificaciones_cliente_id')
             )
             ->addIndex(
                 $this->index('reserva_id')
-                    ->setName('reserva_id')
+                    ->setName('notificaciones_reserva_id')
             )
             ->create();
 
@@ -600,7 +600,7 @@ class Initial extends BaseMigration
             )
             ->addIndex(
                 $this->index('cliente_id')
-                    ->setName('cliente_id')
+                    ->setName('reservas_cliente_id')
             )
             ->addIndex(
                 $this->index('servicio_id')
@@ -608,7 +608,7 @@ class Initial extends BaseMigration
             )
             ->addIndex(
                 $this->index('ruta_id')
-                    ->setName('fk_reserva_ruta')
+                    ->setName('reservas_fk_reserva_ruta')
             )
             ->addIndex(
                 $this->index([
@@ -652,7 +652,7 @@ class Initial extends BaseMigration
             )
             ->addIndex(
                 $this->index('destino_id')
-                    ->setName('destino_id')
+                    ->setName('rutas_destino_id')
             )
             ->create();
 
@@ -722,7 +722,7 @@ class Initial extends BaseMigration
             ])
             ->addIndex(
                 $this->index('destino_id')
-                    ->setName('destino_id')
+                    ->setName('servicios_destinos_destino_id')
             )
             ->create();
 
@@ -841,7 +841,7 @@ class Initial extends BaseMigration
             ])
             ->addIndex(
                 $this->index('reserva_id')
-                    ->setName('reserva_id')
+                    ->setName('valoraciones_reserva_id')
                     ->setType('unique')
             )
             ->create();
@@ -1031,7 +1031,7 @@ class Initial extends BaseMigration
                     ->setReferencedColumns('id')
                     ->setOnDelete('RESTRICT')
                     ->setOnUpdate('RESTRICT')
-                    ->setName('fk_reserva_ruta')
+                    ->setName('reservas_fk_reserva_ruta')
             )
             ->update();
 

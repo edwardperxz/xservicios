@@ -308,6 +308,9 @@ class XservEjecucionViajesController extends AppController
         $ejecucion = $this->XservEjecucionViajes->patchEntity($ejecucion, $ejecucionData);
         
         if ($this->XservEjecucionViajes->save($ejecucion)) {
+            $asignacion->estado_asignacion = 'en_curso';
+            $asignacionesTable->save($asignacion);
+
             return $this->response
                 ->withType('application/json')
                 ->withStringBody(json_encode(['success' => true, 'message' => 'Servicio iniciado correctamente', 'ejecucion_id' => $ejecucion->id]));
@@ -362,7 +365,7 @@ class XservEjecucionViajesController extends AppController
         }
 
         $ejecucionesTable = TableRegistry::getTableLocator()->get('XservEjecucionViajes');
-        $ejecucion = $ejecucionesTable->get($ejecucionId, ['contain' => ['Asignacions']]);
+        $ejecucion = $ejecucionesTable->get($ejecucionId, contain: ['Asignacions']);
         
         if ($ejecucion->asignacion->chofer_id != $chofer->id) {
             return $this->response
@@ -383,6 +386,17 @@ class XservEjecucionViajesController extends AppController
         $ejecucion = $this->XservEjecucionViajes->patchEntity($ejecucion, $ejecucionData);
         
         if ($this->XservEjecucionViajes->save($ejecucion)) {
+            // Cerrar la asignación y completar la reserva del cliente
+            $asignacionesTable = TableRegistry::getTableLocator()->get('XservAsignaciones');
+            $asignacion = $asignacionesTable->get($ejecucion->asignacion_id);
+            $asignacion->estado_asignacion = 'finalizada';
+            $asignacionesTable->save($asignacion);
+
+            $reservasTable = TableRegistry::getTableLocator()->get('XservReservas');
+            $reserva = $reservasTable->get($asignacion->reserva_id);
+            $reserva->estado = 'completada';
+            $reservasTable->save($reserva);
+
             return $this->response
                 ->withType('application/json')
                 ->withStringBody(json_encode(['success' => true, 'message' => 'Servicio finalizado correctamente']));

@@ -49,8 +49,21 @@ class XservUsuariosController extends AppController
             // Volver a la página que pidió el login (p. ej. /rateservice);
             // si no hay, Home redirige según el rol.
             $target = $this->Authentication->getLoginRedirect();
+            $response = $this->redirect($target ?? ['controller' => 'Home', 'action' => 'index']);
 
-            return $this->redirect($target ?? ['controller' => 'Home', 'action' => 'index']);
+            // Aplicar el idioma preferido del cliente (lo lee webroot/js/i18n*.js)
+            $cliente = $this->fetchTable('XservClientes')->find()
+                ->where(['usuario_id' => $result->getData()->id])
+                ->first();
+            if ($cliente && in_array($cliente->idioma_preferido, ['es', 'en'], true)) {
+                $response = $response->withCookie(\Cake\Http\Cookie\Cookie::create(
+                    'xs_login_lang',
+                    $cliente->idioma_preferido,
+                    ['path' => '/', 'httponly' => false, 'expires' => new \DateTime('+5 minutes')]
+                ));
+            }
+
+            return $response;
         }
 
         if ($this->request->is('post') && !$result->isValid()) {

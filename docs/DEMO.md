@@ -42,7 +42,7 @@ Contraseña de todas: **`Demo2026!`**
 |----------|---------------|----------------------------------------------------------|
 | `admin`  | Administrador | Dashboard, reservas, asignaciones, flota, reportes       |
 | `maria`  | Cliente (ES)  | Mis reservas, valorar el viaje a Caldera                 |
-| `john`   | Cliente (EN)  | Interfaz en inglés, viaje de hoy al aeropuerto           |
+| `john`   | Cliente (EN)  | Entra directo en inglés; viaje de hoy al aeropuerto      |
 | `carlos` | Chofer        | Solicitud de hoy 14:00, aceptar, finalizar, incidencia   |
 | `ana`, `luis`, `jose`, `pedro` | Choferes | Historial y estadísticas                 |
 

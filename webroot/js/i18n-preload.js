@@ -1,3 +1,15 @@
+// Idioma preferido del cliente enviado por el servidor al iniciar sesión
+// (cookie de un solo uso): se guarda como preferencia y se elimina.
+(function () {
+  try {
+    var m = document.cookie.match(/(?:^|; )xs_login_lang=(es|en)(?:;|$)/);
+    if (m) {
+      localStorage.setItem('preferredLanguage', m[1]);
+      document.cookie = 'xs_login_lang=; Max-Age=0; path=/';
+    }
+  } catch (e) { /* localStorage no disponible */ }
+})();
+
 /**
  * i18n Preload Script
  * Aplica el idioma guardado ANTES de que se renderice la página

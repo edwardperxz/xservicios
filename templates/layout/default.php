@@ -28,7 +28,7 @@ $cakeDescription = 'CakePHP: the rapid development php framework';
     <?= $this->Html->meta('icon') ?>
 
     <!-- Consolidated & Optimized CSS -->
-    <?= $this->Html->css(['all.min']) ?>
+    <?= $this->Html->css(['all']) ?>
 
     <style>
         .flash-container {

@@ -81,4 +81,30 @@ class XservClientesTable extends Table
 
         return $validator;
     }
+
+    /**
+     * Devuelve el cliente vinculado a un usuario y lo crea si no existe.
+     *
+     * Los usuarios que se registran desde /signup no tienen fila en
+     * xserv_clientes, y sin ella no pueden reservar ni ver sus reservas.
+     *
+     * @param int $usuarioId ID del usuario autenticado.
+     * @return \App\Model\Entity\XservCliente|null
+     */
+    public function findOrCreateForUsuario(int $usuarioId): ?\App\Model\Entity\XservCliente
+    {
+        $cliente = $this->find()->where(['usuario_id' => $usuarioId])->first();
+        if ($cliente) {
+            return $cliente;
+        }
+
+        $cliente = $this->newEntity([
+            'usuario_id' => $usuarioId,
+            'identificacion_fiscal' => '',
+            'direccion_facturacion' => '',
+            'idioma_preferido' => 'es',
+        ]);
+
+        return $this->save($cliente) ?: null;
+    }
 }

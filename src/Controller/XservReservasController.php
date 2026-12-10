@@ -189,10 +189,7 @@ class XservReservasController extends AppController
         }
 
         // Obtener cliente del usuario
-        $cliente = $this->XservReservas->Clientes
-            ->find()
-            ->where(['usuario_id' => $usuario->id])
-            ->first();
+        $cliente = $this->fetchTable('XservClientes')->findOrCreateForUsuario((int)$usuario->id);
 
         if (!$cliente) {
             $this->response = $this->response
@@ -403,242 +400,102 @@ class XservReservasController extends AppController
     {
         $this->Authorization->skipAuthorization();
 
-
         $xservReserva = $this->XservReservas->newEmptyEntity();
 
-
         if ($this->request->is('post')) {
-
             $data = $this->request->getData();
-
-            // =========================
-            // DATOS GENERADOS POR SISTEMA
-            // =========================
-
-            $usuario = $this->Authentication->getIdentity();
-            $cliente = $this->XservReservas->Clientes
-                ->find()
-                ->where(['usuario_id' => $usuario->id])
-                ->first();
-            if (!$cliente) {
-                $this->Flash->error('El usuario no tiene cliente asociado.');
-                return $this->redirect(['action' => 'index']);
-            }
-            $data['cliente_id'] = $cliente->id;
-
-
-            $data['codigo_reserva'] = 'RSV-' . date('Y') . '-' . 
-                str_pad((string) rand(1,9999), 4, '0', STR_PAD_LEFT);
-
-            $servicio = $this->XservReservas->Servicios->get($data['servicio_id']);
-            $data['precio_pactado'] = $servicio->precio_base;
-
-            $data['itbms_pactado'] = $data['precio_pactado'] * 0.07;
-
-            $data['estado'] = 'pendiente';
-            $data['estado_pago'] = 'pendiente';
-
-            // =========================
-            // DATOS OPERATIVOS
-            // =========================
-
-            $choferId = $data['chofer_id'] ?? null;
-            $vehiculoId = $data['vehiculo_id'] ?? null;
-
-            unset($data['chofer_id'], $data['vehiculo_id']);
-
-            // =========================
-            // PATCH
-            // =========================
-
-            $xservReserva = $this->XservReservas->patchEntity($xservReserva, $data);
-
-
-            $data = $this->request->getData();
-
-            // =========================
-            // DATOS GENERADOS POR SISTEMA
-            // =========================
-
             $usuario = $this->Authentication->getIdentity();
 
-            $cliente = $this->XservReservas->Clientes
-                ->find()
-                ->where(['usuario_id' => $usuario->id])
-                ->first();
+            // Cliente: el elegido en el formulario (admin) o el del usuario actual
+            if (empty($data['cliente_id'])) {
+                $cliente = $this->fetchTable('XservClientes')->findOrCreateForUsuario((int)$usuario->id);
+                if (!$cliente) {
+                    $this->Flash->error('El usuario no tiene cliente asociado.');
 
-            if (!$cliente) {
-                $this->Flash->error('El usuario no tiene cliente asociado.');
-                return $this->redirect(['action' => 'index']);
+                    return $this->redirect(['action' => 'index']);
+                }
+                $data['cliente_id'] = $cliente->id;
             }
 
-            $data['cliente_id'] = $cliente->id;
+            // El código único lo genera XservReservasTable::beforeSave
+            unset($data['codigo_reserva']);
 
-            $data['codigo_reserva'] = 'RSV-' . date('Y') . '-' .
-                str_pad((string) rand(1, 9999), 4, '0', STR_PAD_LEFT);
+            if (!empty($data['servicio_id'])) {
+                $servicio = $this->XservReservas->Servicios->get($data['servicio_id']);
+                if (!isset($data['precio_pactado']) || $data['precio_pactado'] === '') {
+                    $data['precio_pactado'] = $servicio->precio_base;
+                }
+                $data['itbms_pactado'] = round((float)$data['precio_pactado'] * 0.07, 2);
+            }
 
-            $servicio = $this->XservReservas->Servicios->get($data['servicio_id']);
-            $data['precio_pactado'] = $servicio->precio_base;
-            $data['itbms_pactado'] = $data['precio_pactado'] * 0.07;
+            $data['estado'] = $data['estado'] ?? 'pendiente';
+            $data['estado_pago'] = $data['estado_pago'] ?? 'pendiente';
 
-            $data['estado'] = 'pendiente';
-            $data['estado_pago'] = 'pendiente';
-
-            // =========================
-            // DATOS OPERATIVOS
-            // =========================
-
+            // Asignación opcional de chofer y vehículo
             $choferId = $data['chofer_id'] ?? null;
             $vehiculoId = $data['vehiculo_id'] ?? null;
-
             unset($data['chofer_id'], $data['vehiculo_id']);
-
-            // =========================
-            // PATCH
-            // =========================
 
             $xservReserva = $this->XservReservas->patchEntity($xservReserva, $data);
 
             if ($this->XservReservas->save($xservReserva)) {
-
                 if ($choferId && $vehiculoId) {
-
-                    $asignacion = $this->XservReservas->Asignaciones->newEmptyEntity();
-
-                    $asignacion->reserva_id = $xservReserva->id;
-                    $asignacion->chofer_id = $choferId;
-                    $asignacion->vehiculo_id = $vehiculoId;
-                    $asignacion->asignado_por_id = $usuario->id;
-
+                    $asignaciones = $this->XservReservas->Asignaciones;
                     $fechaInicio = $xservReserva->fecha->format('Y-m-d') . ' ' .
-                                $xservReserva->hora->format('H:i:s');
+                        $xservReserva->hora->format('H:i:s');
 
-                    $asignacion->fecha_inicio_pactada = $fechaInicio;
-                    $asignacion->fecha_fin_pactada = date(
-                        'Y-m-d H:i:s',
-                        strtotime('+2 hours', strtotime($fechaInicio))
-                    );
-
-                    $this->XservReservas->Asignaciones->save($asignacion);
+                    $asignacion = $asignaciones->newEntity([
+                        'reserva_id' => $xservReserva->id,
+                        'chofer_id' => $choferId,
+                        'vehiculo_id' => $vehiculoId,
+                        'asignado_por_id' => $usuario->id,
+                        'fecha_inicio_pactada' => $fechaInicio,
+                        'fecha_fin_pactada' => date('Y-m-d H:i:s', strtotime('+2 hours', strtotime($fechaInicio))),
+                    ]);
+                    $asignaciones->save($asignacion);
                 }
 
                 $this->Flash->success('Reserva creada correctamente.');
 
-                // Crear asignación si se enviaron chofer y vehículo
-                if ($choferId && $vehiculoId) {
-
-                    $asignacion = $this->XservReservas->Asignaciones->newEmptyEntity();
-
-                    $asignacion->reserva_id = $xservReserva->id;
-                    $asignacion->chofer_id = $choferId;
-                    $asignacion->vehiculo_id = $vehiculoId;
-                    $asignacion->asignado_por_id = $usuario->id;
-
-                    $fechaInicio = $xservReserva->fecha->format('Y-m-d') . ' ' .
-                                $xservReserva->hora->format('H:i:s');
-
-                    $asignacion->fecha_inicio_pactada = $fechaInicio;
-                    $asignacion->fecha_fin_pactada = date(
-                        'Y-m-d H:i:s',
-                        strtotime('+2 hours', strtotime($fechaInicio))
-                    );
-
-                    $this->XservReservas->Asignaciones->save($asignacion);
-                }
-
-                $this->Flash->success('Reserva creada correctamente.');
                 return $this->redirect(['action' => 'index']);
             }
-            $this->Flash->error(__('The xserv reserva could not be saved. Please, try again.'));
+            $this->Flash->error('La reserva no pudo guardarse. Revise los datos e intente nuevamente.');
         }
-        $clientes = $this->XservReservas->Clientes->find('list', [
-            'keyField' => 'id',
-            'valueField' => function($cliente) {
-                return $cliente->usuario->nombre ?? $cliente->usuario->username ?? 'Sin nombre';
-            }
-        ])->contain(['XservUsuarios'])->order(['XservUsuarios.nombre' => 'ASC'])->all();
-        
-        $servicios = $this->XservReservas->Servicios->find('list', [
-            'keyField' => 'id',
-            'valueField' => 'nombre'
-        ])->order(['nombre' => 'ASC'])->all();
-        
-        $rutas = $this->XservReservas->Rutas->find('list', [
-            'keyField' => 'id',
-            'valueField' => function($ruta) {
-                return $ruta->origen->nombre . ' → ' . $ruta->destino->nombre;
-            }
-        ])->contain(['Origens', 'Destinos'])->order(['Origens.nombre' => 'ASC'])->all();
-        
-        $this->set(compact('xservReserva', 'clientes', 'servicios', 'rutas'));
 
-            $this->Flash->error('Error al guardar la reserva.');
-
-            $this->Flash->error('La reserva no pudo guardarse. Intente nuevamente.');
-
-        // Listas para formulario
-        $clientes = $this->XservReservas->Clientes->find('list')->all();
-        $servicios = $this->XservReservas->Servicios->find('list')->all();
-        $rutas = $this->XservReservas->Rutas->find('list')->all();
-
-        $choferes = $this->XservReservas->Asignaciones->Choferes
-            ->find('list', [
-                'keyField' => 'id',
-                'valueField' => 'usuario.nombre'
-            ])
-            ->contain(['Usuarios'])
-            ->where([
-                'Choferes.estado' => 'activo',
-                'Choferes.disponibilidad' => 'disponible'
-            ])
-            ->all();
-
-        $vehiculos = $this->XservReservas->Asignaciones->Vehiculos
-            ->find('list')
-            ->where(['estado_operativo' => 'disponible'])
-            ->all();
-
-        $this->set(compact(
-            'xservReserva',
-            'clientes',
-            'servicios',
-            'rutas',
-            'choferes',
-            'vehiculos'
-        ));
-
-        // =========================
-        // LISTAS PARA FORMULARIO
-        // =========================
-
-        $clientes = $this->XservReservas->Clientes->find('list', limit: 200)->all();
-        $servicios = $this->XservReservas->Servicios->find('list', limit: 200)->all();
-        $rutas = $this->XservReservas->Rutas->find('list', limit: 200)->all();
-
-        $choferes = $this->XservReservas->Asignaciones->Choferes
-            ->find('list')
-            ->where(['estado' => 'activo'])
-            ->all();
-
-        $vehiculos = $this->XservReservas->Asignaciones->Vehiculos
-            ->find('list')
-            ->where(['estado_operativo' => 'disponible'])
-            ->all();
-
-        $this->set(compact(
-            'xservReserva',
-            'clientes',
-            'servicios',
-            'rutas',
-            'choferes',
-            'vehiculos'
-        ));
+        $this->setFormLists();
+        $this->set(compact('xservReserva'));
     }
 
+    /**
+     * Listas de clientes, servicios y rutas para los formularios de reserva.
+     *
+     * @return void
+     */
+    private function setFormLists(): void
+    {
+        $clientes = $this->XservReservas->Clientes->find('list', [
+            'keyField' => 'id',
+            'valueField' => function ($cliente) {
+                $u = $cliente->usuario;
 
+                return $u ? ($u->nombre ?: $u->username) : 'Cliente #' . $cliente->id;
+            },
+        ])->contain(['XservUsuarios'])->order(['XservUsuarios.nombre' => 'ASC'])->all();
 
+        $servicios = $this->XservReservas->Servicios->find('list', [
+            'keyField' => 'id',
+            'valueField' => 'nombre',
+        ])->order(['nombre' => 'ASC'])->all();
 
+        $rutas = $this->XservReservas->Rutas->find('list', [
+            'keyField' => 'id',
+            'valueField' => function ($ruta) {
+                return $ruta->origen->nombre . ' → ' . $ruta->destino->nombre;
+            },
+        ])->contain(['Origens', 'Destinos'])->order(['Origens.nombre' => 'ASC'])->all();
 
+        $this->set(compact('clientes', 'servicios', 'rutas'));
+    }
 
     /**
      * Edit method
@@ -661,26 +518,8 @@ class XservReservasController extends AppController
             }
             $this->Flash->error(__('The xserv reserva could not be saved. Please, try again.'));
         }
-        $clientes = $this->XservReservas->Clientes->find('list', [
-            'keyField' => 'id',
-            'valueField' => function($cliente) {
-                return $cliente->usuario->nombre ?? $cliente->usuario->username ?? 'Sin nombre';
-            }
-        ])->contain(['XservUsuarios'])->order(['XservUsuarios.nombre' => 'ASC'])->all();
-        
-        $servicios = $this->XservReservas->Servicios->find('list', [
-            'keyField' => 'id',
-            'valueField' => 'nombre'
-        ])->order(['nombre' => 'ASC'])->all();
-        
-        $rutas = $this->XservReservas->Rutas->find('list', [
-            'keyField' => 'id',
-            'valueField' => function($ruta) {
-                return $ruta->origen->nombre . ' → ' . $ruta->destino->nombre;
-            }
-        ])->contain(['Origens', 'Destinos'])->order(['Origens.nombre' => 'ASC'])->all();
-        
-        $this->set(compact('xservReserva', 'clientes', 'servicios', 'rutas'));
+        $this->setFormLists();
+        $this->set(compact('xservReserva'));
     }
 
     /**
@@ -726,10 +565,7 @@ class XservReservasController extends AppController
 
         try {
             // Obtener el cliente asociado al usuario
-            $cliente = $this->XservReservas->Clientes
-                ->find()
-                ->where(['usuario_id' => $usuario->id])
-                ->first();
+            $cliente = $this->fetchTable('XservClientes')->findOrCreateForUsuario((int)$usuario->id);
 
             if (!$cliente) {
                 $this->response = $this->response->withStatus(404)->withType('application/json');

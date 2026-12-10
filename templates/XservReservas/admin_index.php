@@ -260,6 +260,17 @@ $this->assign('header-title', 'Gestión de Reservaciones');
 </style>
 
 <div class="reservas-container">
+    <!-- Page Actions -->
+    <div class="page-actions">
+        <div></div>
+        <a href="/xserv-reservas/add" class="btn btn-primary">
+            <svg class="icon-sm" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+            </svg>
+            Nueva Reserva
+        </a>
+    </div>
+
     <!-- Filters -->
     <div class="filters-card">
         <?= $this->Form->create(null, ['type' => 'get']) ?>

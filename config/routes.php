@@ -21,7 +21,8 @@ return function (RouteBuilder $routes): void {
         $builder->connect('/home-login', ['controller' => 'Home', 'action' => 'home_login']);
         $builder->connect('/fleet', ['controller' => 'Frontend', 'action' => 'fleet']);
         $builder->connect('/about', ['controller' => 'Frontend', 'action' => 'about']);
-        $builder->connect('/signup', ['controller' => 'Frontend', 'action' => 'signup']);
+        // /signup era una maqueta sin envío: se redirige al registro real
+        $builder->redirect('/signup', '/xserv-usuarios/register');
         $builder->connect('/login', ['controller' => 'Frontend', 'action' => 'login']);
         $builder->connect('/newreservation', ['controller' => 'Frontend', 'action' => 'newreservation']);
         $builder->connect('/rateservice', ['controller' => 'Frontend', 'action' => 'rateservice']);
@@ -76,6 +77,10 @@ return function (RouteBuilder $routes): void {
         $builder->connect('/api/chofer/asignacion/update', ['controller' => 'Dashboard', 'action' => 'updateAsignacion']);
 
         //Ruta para crear las reservas
+        // Valoraciones del cliente (/rateservice)
+        $builder->connect('/api/mis-valoraciones', ['controller' => 'Profile', 'action' => 'misValoraciones']);
+        $builder->connect('/api/valoraciones/guardar', ['controller' => 'Profile', 'action' => 'saveValoracion']);
+
         $builder->connect('/reservations', ['controller' => 'XservReservas', 'action' => 'reservations']);
 
 

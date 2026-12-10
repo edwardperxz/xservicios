@@ -711,10 +711,20 @@ $this->Html->css('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;50
       if (data.success) {
         renderSolicitudes(data.asignaciones);
         renderHistorial(data.asignaciones);
-        updateStats(data.stats);
       }
     } catch (error) {
       console.error('Error loading asignaciones:', error);
+    }
+    loadStats();
+  }
+
+  async function loadStats() {
+    try {
+      const response = await fetch('/api/chofer/stats', { headers: { 'Accept': 'application/json' } });
+      const data = await response.json();
+      if (data.success) updateStats(data.stats);
+    } catch (error) {
+      console.error('Error loading stats:', error);
     }
   }
 
@@ -875,9 +885,9 @@ $this->Html->css('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;50
   }
 
   function updateStats(stats) {
-    document.getElementById('statsTrips').textContent = stats?.viajes || 0;
-    document.getElementById('statsRating').textContent = (stats?.rating || 0).toFixed(1);
-    document.getElementById('statsPending').textContent = stats?.pendientes || 0;
+    document.getElementById('statsTrips').textContent = stats?.viajesEsteMes ?? 0;
+    document.getElementById('statsRating').textContent = Number(stats?.ratingPromedio || 0).toFixed(1);
+    document.getElementById('statsPending').textContent = stats?.solicitudesPendientes ?? 0;
   }
 
   async function acceptAsignacion(id) {

@@ -442,28 +442,29 @@ class XservChoferesController extends AppController
         $asignacionesIds = $asignacionesTable->find()
             ->where(['chofer_id' => $id])
             ->select(['reserva_id'])
+            ->all()
             ->extract('reserva_id')
             ->toList();
         
         // Get ratings for those reservations
         $query = $valoracionesTable->find()
-            ->whereInList('reserva_id', $asignacionesIds)
-            ->contain(['Reservas'])
-            ->order(['created_at' => 'DESC']);
+            ->whereInList('XservValoraciones.reserva_id', $asignacionesIds, ['allowEmpty' => true])
+            ->contain(['XservReservas'])
+            ->order(['XservValoraciones.created_at' => 'DESC']);
         
         $valoraciones = $this->paginate($query, ['limit' => 10]);
         
         // Calculate statistics
         $estadisticas = [
             'total_viajes' => count($asignacionesIds),
-            'total_valoraciones' => $this->XservValoraciones->find()
-                ->whereInList('reserva_id', $asignacionesIds)
+            'total_valoraciones' => $valoracionesTable->find()
+                ->whereInList('reserva_id', $asignacionesIds, ['allowEmpty' => true])
                 ->count(),
-            'promedio_calificacion' => $this->XservValoraciones->find()
-                ->select(['promedio' => $this->XservValoraciones->find()->func('AVG', ['calificacion'])])
-                ->whereInList('reserva_id', $asignacionesIds)
-                ->first()
-                ->promedio ?? 0,
+            'promedio_calificacion' => (float)($valoracionesTable->find()
+                ->select(['promedio' => $valoracionesTable->find()->func()->avg('calificacion')])
+                ->whereInList('reserva_id', $asignacionesIds, ['allowEmpty' => true])
+                ->disableHydration()
+                ->first()['promedio'] ?? 0),
         ];
         
         $this->set(compact('xservChofere', 'valoraciones', 'estadisticas'));
@@ -506,17 +507,18 @@ class XservChoferesController extends AppController
         $asignacionesIds = $asignacionesTable->find()
             ->where(['chofer_id' => $id])
             ->select(['reserva_id'])
+            ->all()
             ->extract('reserva_id')
             ->toList();
         
-        $promediCalificacion = $valoracionesTable->find()
-            ->select(['promedio' => $valoracionesTable->find()->func('AVG', ['calificacion'])])
-            ->whereInList('reserva_id', $asignacionesIds)
-            ->first()
-            ->promedio ?? 0;
-        
+        $promediCalificacion = (float)($valoracionesTable->find()
+            ->select(['promedio' => $valoracionesTable->find()->func()->avg('calificacion')])
+            ->whereInList('reserva_id', $asignacionesIds, ['allowEmpty' => true])
+            ->disableHydration()
+            ->first()['promedio'] ?? 0);
+
         $totalValoraciones = $valoracionesTable->find()
-            ->whereInList('reserva_id', $asignacionesIds)
+            ->whereInList('reserva_id', $asignacionesIds, ['allowEmpty' => true])
             ->count();
         
         $estadisticas = [

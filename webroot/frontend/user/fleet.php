@@ -1153,6 +1153,7 @@
     // Set initial value and validate on input
     document.addEventListener('DOMContentLoaded', function() {
       const input = document.getElementById('passengersInput');
+      if (!input) return; // El selector de pasajeros no existe en todas las vistas
       
       // Prevent negative numbers and zero
       input.addEventListener('input', function(e) {

@@ -40,7 +40,7 @@ class ProfileController extends AppController
         if ($cliente) {
             $reservasTable = $this->fetchTable('XservReservas');
             $reservasFinalizadas = $reservasTable->find()
-                ->where(['cliente_id' => $cliente->id, 'estado' => 'finalizada'])
+                ->where(['cliente_id' => $cliente->id, 'estado' => 'completada'])
                 ->contain(['Asignaciones' => ['Chofer'], 'Valoraciones'])
                 ->order(['updated_at' => 'DESC'])
                 ->toArray();
@@ -235,83 +235,152 @@ class ProfileController extends AppController
     }
 
     /**
-     * Guardar valoración de una reserva
+     * Viajes completados del cliente pendientes de valorar y sus valoraciones.
+     *
+     * Alimenta la página /rateservice.
+     *
+     * @return \Cake\Http\Response
+     */
+    public function misValoraciones()
+    {
+        $this->Authorization->skipAuthorization();
+        $this->request->allowMethod(['get']);
+
+        $userIdentity = $this->Authentication->getIdentity();
+        $cliente = $userIdentity
+            ? $this->fetchTable('XservClientes')->find()->where(['usuario_id' => $userIdentity->get('id')])->first()
+            : null;
+
+        $sinValorar = [];
+        $valoraciones = [];
+
+        if ($cliente) {
+            $reservas = $this->fetchTable('XservReservas')->find()
+                ->where(['XservReservas.cliente_id' => $cliente->id, 'XservReservas.estado' => 'completada'])
+                ->contain([
+                    'Servicios',
+                    'Valoraciones',
+                    'Asignaciones' => ['Chofer' => ['Usuarios'], 'Vehiculos'],
+                ])
+                ->order(['XservReservas.fecha' => 'DESC'])
+                ->all();
+
+            foreach ($reservas as $reserva) {
+                $asignacion = $reserva->asignaciones[0] ?? null;
+                $base = [
+                    'id' => $reserva->id,
+                    'codigo' => $reserva->codigo_reserva,
+                    'servicio' => $reserva->servicio->nombre ?? null,
+                    'origen' => $reserva->punto_recogida,
+                    'destino' => $reserva->punto_destino,
+                    'fecha' => $reserva->fecha?->format('Y-m-d'),
+                    'chofer' => $asignacion?->chofer?->usuario?->nombre,
+                    'choferFoto' => $asignacion?->chofer?->foto_url,
+                    'bus' => $asignacion?->vehiculo
+                        ? trim(($asignacion->vehiculo->nombre_unidad ?? '') . ' · ' . $asignacion->vehiculo->placa)
+                        : null,
+                    'busFoto' => $asignacion?->vehiculo?->foto_url,
+                ];
+
+                $val = $reserva->valoracione ?? $reserva->valoracion ?? null;
+                if (!$val) {
+                    $sinValorar[] = $base;
+                    continue;
+                }
+
+                $valoraciones[] = $base + [
+                    'valoracionId' => $val->id,
+                    'calificacion' => (int)$val->calificacion,
+                    'puntualidad' => $val->puntuacion_puntualidad !== null ? (int)$val->puntuacion_puntualidad : null,
+                    'limpieza' => $val->puntuacion_limpieza !== null ? (int)$val->puntuacion_limpieza : null,
+                    'comentarios' => $val->comentarios,
+                    'estadoModeracion' => $val->estado_moderacion,
+                    'fechaValoracion' => $val->created_at?->format('Y-m-d'),
+                ];
+            }
+        }
+
+        return $this->response
+            ->withType('application/json')
+            ->withStringBody(json_encode(
+                ['success' => (bool)$cliente, 'sinValorar' => $sinValorar, 'valoraciones' => $valoraciones],
+                JSON_UNESCAPED_UNICODE
+            ));
+    }
+
+    /**
+     * Guardar (crear o completar) la valoración de una reserva del cliente.
+     *
+     * Cuerpo JSON: { reserva_id, tipo: chofer|bus|servicio, calificacion: 1-5, comentarios }
+     *   chofer   -> puntuacion_puntualidad
+     *   bus      -> puntuacion_limpieza
+     *   servicio -> calificacion (valoración general)
+     * Cada envío completa la misma fila (una valoración por reserva).
+     *
+     * @return \Cake\Http\Response
      */
     public function saveValoracion()
     {
-        // Solo POST
+        $this->Authorization->skipAuthorization();
         $this->request->allowMethod(['post']);
 
-        // Obtener usuario autenticado
+        $json = function (array $body, int $status = 200) {
+            return $this->response
+                ->withStatus($status)
+                ->withType('application/json')
+                ->withStringBody(json_encode($body, JSON_UNESCAPED_UNICODE));
+        };
+
         $userIdentity = $this->Authentication->getIdentity();
         if (!$userIdentity) {
-            return $this->response
-                ->withType('application/json')
-                ->withStringBody(json_encode(['success' => false, 'message' => 'No autenticado']));
+            return $json(['success' => false, 'message' => 'No autenticado'], 401);
         }
 
-        // Obtener datos JSON
-        $data = json_decode($this->request->getBody(), true);
-        
-        if (!$data || !isset($data['reserva_id'])) {
-            return $this->response
-                ->withType('application/json')
-                ->withStringBody(json_encode(['success' => false, 'message' => 'Datos inválidos']));
+        $data = $this->request->getData() ?: (json_decode((string)$this->request->getBody(), true) ?? []);
+        $reservaId = (int)($data['reserva_id'] ?? 0);
+        $tipo = $data['tipo'] ?? 'servicio';
+        $puntos = (int)($data['calificacion'] ?? 0);
+
+        if (!$reservaId || $puntos < 1 || $puntos > 5 || !in_array($tipo, ['chofer', 'bus', 'servicio'], true)) {
+            return $json(['success' => false, 'message' => 'Datos inválidos'], 400);
         }
 
-        // Validar que el usuario sea propietario de la reserva
-        $reservasTable = $this->fetchTable('XservReservas');
-        $reserva = $reservasTable->get($data['reserva_id']);
-        
-        // Obtener cliente vinculado al usuario
-        $clientesTable = $this->fetchTable('XservClientes');
-        $cliente = $clientesTable->findByUsuarioId($userIdentity->get('id'))->first();
-        
-        if (!$cliente || $reserva->cliente_id != $cliente->id) {
-            return $this->response
-                ->withType('application/json')
-                ->withStringBody(json_encode(['success' => false, 'message' => 'No autorizado']));
+        $reserva = $this->fetchTable('XservReservas')->find()->where(['id' => $reservaId])->first();
+        $cliente = $this->fetchTable('XservClientes')->find()
+            ->where(['usuario_id' => $userIdentity->get('id')])
+            ->first();
+
+        if (!$reserva || !$cliente || (int)$reserva->cliente_id !== (int)$cliente->id) {
+            return $json(['success' => false, 'message' => 'No autorizado'], 403);
+        }
+        if ($reserva->estado !== 'completada') {
+            return $json(['success' => false, 'message' => 'Solo se pueden valorar viajes completados'], 400);
         }
 
-        // Crear o actualizar valoración
         $valoracionesTable = $this->fetchTable('XservValoraciones');
-        $valoracion = $valoracionesTable->findByReservaId($data['reserva_id'])->first();
-        
-        if (!$valoracion) {
-            $valoracion = $valoracionesTable->newEmptyEntity();
+        $valoracion = $valoracionesTable->find()->where(['reserva_id' => $reservaId])->first()
+            ?? $valoracionesTable->newEntity([
+                'reserva_id' => $reservaId,
+                'calificacion' => $puntos,
+                'mostrar_en_web' => true,
+                'estado_moderacion' => 'pendiente',
+            ]);
+
+        $campo = ['chofer' => 'puntuacion_puntualidad', 'bus' => 'puntuacion_limpieza', 'servicio' => 'calificacion'][$tipo];
+        $valoracion->set($campo, $puntos);
+
+        $comentario = trim((string)($data['comentarios'] ?? ''));
+        if ($comentario !== '') {
+            $etiqueta = ['chofer' => 'Chofer', 'bus' => 'Vehículo', 'servicio' => 'Servicio'][$tipo];
+            $previo = trim((string)$valoracion->comentarios);
+            $valoracion->set('comentarios', ($previo !== '' ? $previo . "\n" : '') . $etiqueta . ': ' . $comentario);
         }
 
-        // Preparar datos
-        $datosValoracion = [
-            'reserva_id' => $data['reserva_id'],
-            'puntuacion_limpieza' => $data['puntuacion_limpieza'] ?? null,
-            'puntuacion_puntualidad' => $data['puntuacion_puntualidad'] ?? null,
-            'calificacion' => $data['calificacion'] ?? null,
-            'comentarios' => $data['comentarios'] ?? null,
-            'mostrar_en_web' => true,
-            'estado_moderacion' => 'pendiente'
-        ];
-
-        // Parchear y guardar
-        $valoracion = $valoracionesTable->patchEntity($valoracion, $datosValoracion);
-        
         if ($valoracionesTable->save($valoracion)) {
-            return $this->response
-                ->withType('application/json')
-                ->withStringBody(json_encode([
-                    'success' => true,
-                    'message' => 'Valoración guardada exitosamente',
-                    'data' => $valoracion
-                ]));
-        } else {
-            return $this->response
-                ->withType('application/json')
-                ->withStringBody(json_encode([
-                    'success' => false,
-                    'message' => 'Error al guardar la valoración',
-                    'errors' => $valoracion->getErrors()
-                ]));
+            return $json(['success' => true, 'message' => 'Valoración guardada', 'id' => $valoracion->id]);
         }
+
+        return $json(['success' => false, 'message' => 'Error al guardar la valoración', 'errors' => $valoracion->getErrors()], 422);
     }
 }
 

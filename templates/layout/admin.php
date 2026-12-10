@@ -468,6 +468,19 @@ $roleLabel = $isAdmin ? 'Administrador' : ($isOperador ? 'Operador' : ($isChofer
                 font-size: 0.875rem;
             }
         }
+
+        /* Encabezados ordenables (Paginator->sort) con el estilo del tema */
+        th a {
+            color: inherit;
+            text-decoration: none;
+        }
+        th a:hover,
+        th a.asc,
+        th a.desc {
+            color: var(--gold, #c9a961);
+        }
+        th a.asc::after { content: " \25B2"; font-size: 0.7em; }
+        th a.desc::after { content: " \25BC"; font-size: 0.7em; }
     </style>
 </head>
 <body>

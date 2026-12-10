@@ -46,7 +46,11 @@ class XservUsuariosController extends AppController
             $this->Flash->success('Inicio de sesión exitoso', [
                 'params' => ['i18n' => 'success.login'],
             ]);
-            return $this->redirect(['controller' => 'Home', 'action' => 'index']);
+            // Volver a la página que pidió el login (p. ej. /rateservice);
+            // si no hay, Home redirige según el rol.
+            $target = $this->Authentication->getLoginRedirect();
+
+            return $this->redirect($target ?? ['controller' => 'Home', 'action' => 'index']);
         }
 
         if ($this->request->is('post') && !$result->isValid()) {
@@ -381,6 +385,9 @@ class XservUsuariosController extends AppController
             $xservUsuario = $this->XservUsuarios->newEntity($data);
 
             if ($this->XservUsuarios->save($xservUsuario)) {
+                // Perfil de cliente necesario para poder reservar
+                $this->fetchTable('XservClientes')->findOrCreateForUsuario((int)$xservUsuario->id);
+
                 $this->Flash->success('Cuenta creada correctamente', [
                     'params' => ['i18n' => 'success.register'],
                 ]);

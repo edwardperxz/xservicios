@@ -12,6 +12,18 @@ El proyecto es un sistema bilingüe (español/inglés) para reservas de transpor
 - Servidor local: XAMPP (Apache + MySQL) o MySQL nativo
 - Control de versiones: Git + GitHub
 
+## Demo rápida
+
+```bash
+composer install
+bin/demo-setup.sh          # crea xservicios_db con datos de demostración
+bin/cake server            # http://localhost:8765
+```
+
+Cuentas demo (contraseña `Demo2026!`): `admin`, `maria` (cliente), `carlos` (chofer).
+Antes de presentar, `bin/demo-setup.sh --reset` restablece los datos.
+Guion completo, cuentas y alternativa con phpMyAdmin: [docs/DEMO.md](docs/DEMO.md).
+
 ## Requisitos Previos
 - PHP ≥ 8.2 (recomendado 8.3 para mejor rendimiento y compatibilidad con CakePHP 5)
 - Composer instalado globalmente

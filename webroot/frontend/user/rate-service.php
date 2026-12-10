@@ -1315,82 +1315,58 @@
 
     // Configuración de API
     const API_BASE = '';  // Mismo dominio
-    const API_RESERVAS = `${API_BASE}/xserv-reservas.json`;
-    const API_VALORACIONES = `${API_BASE}/xserv-valoraciones.json`;
-    const API_ADD_VALORACION = `${API_BASE}/xserv-valoraciones/add.json`;
+    const API_MIS_VALORACIONES = `${API_BASE}/api/mis-valoraciones`;
+    const API_ADD_VALORACION = `${API_BASE}/api/valoraciones/guardar`;
+
+    function csrfToken() {
+      const meta = document.querySelector('meta[name="csrfToken"]');
+      return meta ? meta.content : '';
+    }
+
+    // Convierte una valoración de la BD (una por reserva) en tarjetas por tipo
+    function expandirValoracion(v) {
+      const base = {
+        id: v.valoracionId,
+        viajeId: v.id,
+        origen: v.origen,
+        destino: v.destino,
+        fecha: v.fecha,
+        imagen: v.busFoto || getImagenAleatoriaPropia(),
+        comentario: v.comentarios || '',
+        fechaValoracion: v.fechaValoracion || v.fecha
+      };
+      const out = [{ ...base, tipo: 'servicio', estrellas: v.calificacion }];
+      if (v.puntualidad) out.push({ ...base, tipo: 'chofer', estrellas: v.puntualidad });
+      if (v.limpieza) out.push({ ...base, tipo: 'bus', estrellas: v.limpieza });
+      return out;
+    }
 
     // Cargar datos desde la API
     async function cargarDatos() {
       try {
-        // Cargar reservas completadas
-        const resReservas = await fetch(API_RESERVAS, {
-          headers: {
-            'Accept': 'application/json'
-          },
+        const res = await fetch(API_MIS_VALORACIONES, {
+          headers: { 'Accept': 'application/json' },
           credentials: 'same-origin'
         });
-        
-        if (!resReservas.ok) throw new Error('Error al cargar reservas');
-        const dataReservas = await resReservas.json();
-        
-        // Cargar valoraciones existentes
-        const resValoraciones = await fetch(API_VALORACIONES, {
-          headers: {
-            'Accept': 'application/json'
-          },
-          credentials: 'same-origin'
-        });
-        
-        if (!resValoraciones.ok) throw new Error('Error al cargar valoraciones');
-        const dataValoraciones = await resValoraciones.json();
-        
-        // Procesar valoraciones para saber cuáles reservas ya tienen valoración
-        if (dataValoraciones.xservValoraciones) {
-          dataValoraciones.xservValoraciones.forEach(val => {
-            if (val.xserv_reserva_id) {
-              viajesConValoraciones.add(val.xserv_reserva_id);
-            }
-          });
-          valoracionesPasadas = dataValoraciones.xservValoraciones.map(val => ({
-            id: val.id,
-            viajeId: val.xserv_reserva_id,
-            origen: val.xserv_reserva?.origen_ubicacion || 'Origen',
-            destino: val.xserv_reserva?.destino_ubicacion || 'Destino',
-            fecha: val.xserv_reserva?.fecha_viaje || new Date().toISOString().split('T')[0],
-            imagen: getImagenAleatoraPropia(),
-            tipo: val.tipo || 'servicio',
-            estrellas: parseInt(val.calificacion) || 0,
-            comentario: val.comentarios || '',
-            fechaValoracion: val.created?.split(' ')[0] || new Date().toISOString().split('T')[0]
-          }));
-        }
-        
-        // Procesar reservas (solo las completadas y sin valoración)
-        if (dataReservas.xservReservas) {
-          viajesSinValorar = dataReservas.xservReservas
-            .filter(res => {
-              // Filtrar reservas completadas sin valoración
-              return res.estado === 'completado' && !viajesConValoraciones.has(res.id);
-            })
-            .map(res => ({
-              id: res.id,
-              origen: res.origen_ubicacion || 'Origen',
-              destino: res.destino_ubicacion || 'Destino',
-              fecha: res.fecha_viaje || new Date().toISOString().split('T')[0],
-              imagen: getImagenAleatoriaPropia(),
-              chofer: res.xserv_chofer?.nombre_completo || 'Chofer',
-              bus: res.xserv_vehiculo?.marca_modelo || 'Bus'
-            }));
-        }
-        
-        renderViajesSinValorar();
-        renderValoracionesPasadas();
+        if (!res.ok) throw new Error('Error al cargar valoraciones (' + res.status + ')');
+        const data = await res.json();
+
+        viajesConValoraciones = new Set((data.valoraciones || []).map(v => v.id));
+        valoracionesPasadas = (data.valoraciones || []).flatMap(expandirValoracion);
+        viajesSinValorar = (data.sinValorar || []).map(res => ({
+          id: res.id,
+          origen: res.origen || 'Origen',
+          destino: res.destino || 'Destino',
+          fecha: res.fecha || new Date().toISOString().split('T')[0],
+          imagen: res.busFoto || getImagenAleatoriaPropia(),
+          chofer: res.chofer || 'Chofer',
+          bus: res.bus || 'Bus'
+        }));
       } catch (error) {
         console.error('Error al cargar datos:', error);
-        // Mantener datos de demostración si hay error
-        renderViajesSinValorar();
-        renderValoracionesPasadas();
       }
+      renderViajesSinValorar();
+      renderValoracionesPasadas();
     }
 
     function getImagenAleatoriaPropia() {
@@ -1568,12 +1544,6 @@
       }
       
       const viaje = viajesSinValorar[idx];
-      const formData = new FormData();
-      formData.append('xserv_reserva_id', viaje.id);
-      formData.append('tipo', tipo);
-      formData.append('calificacion', rating);
-      formData.append('comentarios', comentario);
-      formData.append('mostrar_en_web', 'true');
       
       // Mostrar indicador de carga
       const button = event.target;
@@ -1583,21 +1553,26 @@
       
       fetch(API_ADD_VALORACION, {
         method: 'POST',
-        body: formData,
+        body: JSON.stringify({ reserva_id: viaje.id, tipo: tipo, calificacion: rating, comentarios: comentario }),
         headers: {
-          'X-Requested-With': 'XMLHttpRequest'
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CSRF-Token': csrfToken()
         },
         credentials: 'same-origin'
       })
-      .then(response => {
-        if (!response.ok) throw new Error(t('rate.saveError'));
-        return response.json();
-      })
+      .then(response => response.json().then(data => {
+        if (!response.ok || !data.success) throw new Error(data.message || t('rate.saveError'));
+        return data;
+      }))
       .then(data => {
+        viajesConValoraciones.add(viaje.id);
         button.textContent = t('rate.sent');
         setTimeout(() => {
           ratings[tipo] = 0;
-          document.getElementById(`comentario-${tipo}-${idx}`).value = '';
+          const campo = document.getElementById(`comentario-${tipo}-${idx}`);
+          if (campo) campo.value = '';
           button.disabled = false;
           button.textContent = buttonText;
         }, 1500);
@@ -1632,35 +1607,10 @@
     }
 
     async function cargarValoracionesActualizadas() {
-      try {
-        const response = await fetch(API_VALORACIONES, {
-          headers: {
-            'Accept': 'application/json'
-          },
-          credentials: 'same-origin'
-        });
-        
-        if (!response.ok) throw new Error('Error al cargar valoraciones');
-        const data = await response.json();
-        
-        if (data.xservValoraciones) {
-          valoracionesPasadas = data.xservValoraciones.map(val => ({
-            id: val.id,
-            viajeId: val.xserv_reserva_id,
-            origen: val.xserv_reserva?.origen_ubicacion || 'Origen',
-            destino: val.xserv_reserva?.destino_ubicacion || 'Destino',
-            fecha: val.xserv_reserva?.fecha_viaje || new Date().toISOString().split('T')[0],
-            imagen: getImagenAleatoriaPropia(),
-            tipo: val.tipo || 'servicio',
-            estrellas: parseInt(val.calificacion) || 0,
-            comentario: val.comentarios || '',
-            fechaValoracion: val.created?.split(' ')[0] || new Date().toISOString().split('T')[0]
-          }));
-          renderValoracionesPasadas();
-        }
-      } catch (error) {
-        console.error('Error al recargar valoraciones:', error);
-      }
+      const pendientes = viajesSinValorar;
+      await cargarDatos();
+      // Mantener la lista local si el usuario aún no finalizó otros viajes
+      if (!viajesSinValorar.length && pendientes.length) renderViajesSinValorar();
     }
 
     function renderValoracionesPasadas() {

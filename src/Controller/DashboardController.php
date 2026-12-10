@@ -69,9 +69,10 @@ class DashboardController extends AppController
             ->group('XservReservas.estado')
             ->toArray();
 
-        // Tasa de ocupación de flota
+        // Tasa de ocupación de flota: asignados sobre flota operativa
+        // (disponibles + asignados; los de mantenimiento no cuentan)
         $totalVehiculos = $vehiculosTable->find()
-            ->where(['estado_operativo' => 'disponible'])
+            ->where(['estado_operativo IN' => ['disponible', 'asignado']])
             ->count();
 
         $vehiculosAsignados = $vehiculosTable->find()
@@ -231,14 +232,18 @@ class DashboardController extends AppController
             return $this->redirect(['controller' => 'XservUsuarios', 'action' => 'profile']);
         }
 
-        // Cargar asignaciones pendientes del chofer
+        // Cargar asignaciones del chofer (chofer_id es el ID de xserv_choferes,
+        // no el del usuario autenticado)
+        $chofer = $this->fetchTable('XservChoferes')->find()
+            ->where(['usuario_id' => $user->id])
+            ->first();
+
         $asignacionesTable = $this->fetchTable('XservAsignaciones');
         $asignaciones = $asignacionesTable->find()
-            ->where(['XservAsignaciones.chofer_id' => $user->id])
+            ->where(['XservAsignaciones.chofer_id' => $chofer->id ?? 0])
             ->contain([
-                'Reservas' => ['Clientes', 'XservServicios'],
-                'XservVehiculos',
-                'XservRutas'
+                'Reservas' => ['Clientes' => ['XservUsuarios'], 'Servicios', 'Rutas'],
+                'Vehiculos',
             ])
             ->order(['XservAsignaciones.created_at' => 'DESC'])
             ->all();
@@ -368,6 +373,7 @@ class DashboardController extends AppController
         $reservasIds = $asignacionesTable->find()
             ->select(['reserva_id'])
             ->where(['chofer_id' => $chofer->id])
+            ->all()
             ->extract('reserva_id')
             ->toArray();
 
@@ -1062,7 +1068,17 @@ class DashboardController extends AppController
                     $ejecucion->estado_ejecucion = 'completado';
                     $ejecucion->observaciones_finales = (string)$this->request->getData('observaciones_finales', '');
 
-                    return (bool)$ejecucionTable->save($ejecucion);
+                    if (!$ejecucionTable->save($ejecucion)) {
+                        return false;
+                    }
+
+                    // La reserva del cliente pasa a completada (aparece en
+                    // "Mis reservas > Completadas" y puede valorarse)
+                    $reservasTable = $this->fetchTable('XservReservas');
+                    $reserva = $reservasTable->get($asignacion->reserva_id);
+                    $reserva->estado = 'completada';
+
+                    return (bool)$reservasTable->save($reserva);
                 });
 
                 if ($ok) {
